@@ -120,9 +120,9 @@
 #'   Leave NULL in production. Resolved when \code{chat_react()} is
 #'   called, not here, so a NULL seam costs nothing on installs without
 #'   mx.api.
-#' @param .info Testing seam: a list with \code{name} and \code{topic},
-#'   replacing \code{mx.api::mx_room_name} and
-#'   \code{mx.api::mx_room_topic}. Leave NULL in production.
+#' @param .info Testing seam for channel info. The \code{name},
+#'   \code{topic}, and \code{state} functions replace \code{mx.api}'s
+#'   room name, topic, and full state readers. Leave NULL in production.
 #' @param .members Testing seam: replacement for
 #'   \code{mx.api::mx_room_members}. Leave NULL in production.
 #' @param .join Testing seam: replacement for
@@ -908,8 +908,12 @@ chat_react.chat_matrix <- function(client, channel, message_id, key, ...) {
 }
 
 #' @export
-chat_channel_info.chat_matrix <- function(client, channel, ...) {
+chat_channel_info.chat_matrix <- function(client, channel, ..., audience = FALSE) {
     s <- mx.client::mx_client_session(client$env$mx)
+    if (isTRUE(audience)) {
+        state_fn <- client$info_fn[["state"]] %||% mx.api::mx_room_state
+        return(matrix_audience_info(state_fn(s, channel), channel))
+    }
     info <- client$info_fn %||% list(name = mx.api::mx_room_name,
                                      topic = mx.api::mx_room_topic)
     # A room with neither is the ordinary case for a direct message, and
@@ -1221,7 +1225,7 @@ matrix_history_decrypt <- function(client, page) {
 
 #' @export
 chat_history.chat_matrix <- function(client, channel, limit = 50L,
-                                     cursor = NULL, ...) {
+                                     cursor = NULL, ..., require_complete = FALSE) {
     fn <- client$history_fn %||% mx.api::mx_messages
     sess <- mx.client::mx_client_session(client$env$mx)
     args <- list(sess, channel, dir = "b", limit = as.integer(limit))
@@ -1233,6 +1237,9 @@ chat_history.chat_matrix <- function(client, channel, limit = 50L,
         args$from <- cursor
     }
     res <- do.call(fn, args)
+    if (require_complete && !is.list(res$chunk)) {
+        stop("chat_history(): missing Matrix history page", call. = FALSE)
+    }
     chunk <- res$chunk %||% list()
     # Matrix pages backwards, so the chunk arrives newest-first. The
     # contract promises oldest-first, and this is the one place that
@@ -1253,12 +1260,34 @@ chat_history.chat_matrix <- function(client, channel, limit = 50L,
     }
     contents <- matrix_event_contents(page)
     out <- list()
+    creator <- NULL
     for (ev in chunk) {
         id <- as.character(ev$event_id %||% "")
+        if (require_complete) {
+            if (!is.character(ev$type) || length(ev$type) != 1L ||
+                is.na(ev$type) || !nzchar(ev$type)) {
+                stop("chat_history(): missing Matrix event type", call. = FALSE)
+            }
+            if (identical(ev$type, "m.room.create") && identical(ev$state_key, "")) {
+                creator <- ev$sender
+            }
+            # A redaction removes the original text and, for an encrypted
+            # event, its ciphertext. Both are absent from the visible history.
+            if (!is.null(ev$unsigned$redacted_because)) next
+            if (identical(ev$type, "m.room.encrypted") && is.null(decrypted[[id]])) {
+                stop("chat_history(): could not decrypt Matrix event ", id, call. = FALSE)
+            }
+        }
         if (nzchar(id) && !is.null(decrypted[[id]])) {
             d <- decrypted[[id]]
             m <- matrix_decrypted_message(d, d$ts %||% ev$origin_server_ts,
                                           self_id)
+            if (require_complete &&
+                identical(d$type %||% "m.room.message", "m.room.message") &&
+                (is.null(m) || is.na(m$body) ||
+                 (is.na(matrix_kind_strict(d$msgtype)) && !length(m$attachments)))) {
+                stop("chat_history(): unreadable Matrix message ", id, call. = FALSE)
+            }
             if (!is.null(m)) {
                 out[[length(out) + 1L]] <- m
             }
@@ -1275,6 +1304,10 @@ chat_history.chat_matrix <- function(client, channel, limit = 50L,
         }
         msgtype <- ev$content$msgtype %||% ""
         kind <- matrix_kind_strict(msgtype)
+        if (require_complete && (is.na(kind) || !is.character(ev$content$body) ||
+            length(ev$content$body) != 1L || is.na(ev$content$body))) {
+            stop("chat_history(): unreadable Matrix message ", id, call. = FALSE)
+        }
         if (is.na(kind)) {
             # A msgtype the contract has no word for, with nothing to
             # fetch: a location, a picture with no address. Skipping
@@ -1302,7 +1335,11 @@ chat_history.chat_matrix <- function(client, channel, limit = 50L,
     # nothing older, which is how a consumer paging to the start of a
     # room knows to stop -- an empty chunk is not the signal, because a
     # window can be all state events and still have history behind it.
-    list(messages = out, cursor = res$end)
+    page <- list(messages = out, cursor = res$end)
+    if (require_complete) {
+        page <- c(page, list(complete = TRUE, creator = creator))
+    }
+    page
 }
 
 #' @export

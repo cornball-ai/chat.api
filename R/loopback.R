@@ -201,7 +201,7 @@ chat_channels.chat_loopback <- function(client, ...) {
 
 #' @export
 chat_history.chat_loopback <- function(client, channel, limit = 50L,
-                                       cursor = NULL, ...) {
+                                       cursor = NULL, ..., require_complete = FALSE) {
     log <- client$env$log
     keep <- vapply(log, function(m) identical(m$channel, channel), logical(1))
     log <- log[keep]
@@ -230,7 +230,14 @@ chat_history.chat_loopback <- function(client, channel, limit = 50L,
     } else {
         nxt <- NULL
     }
-    list(messages = log, cursor = nxt)
+    page <- list(messages = log, cursor = nxt)
+    if (require_complete) {
+        creator <- if (is.null(nxt) && channel %in% client$env$channels) {
+            chat_whoami(client)$id
+        }
+        page <- c(page, list(complete = TRUE, creator = creator))
+    }
+    page
 }
 
 #' @export
