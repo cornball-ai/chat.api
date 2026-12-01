@@ -166,9 +166,9 @@ Leave NULL in production. Resolved when \code{chat_react()} is
 called, not here, so a NULL seam costs nothing on installs without
 mx.api.}
 
-\item{.info}{Testing seam: a list with \code{name} and \code{topic},
-replacing \code{mx.api::mx_room_name} and
-\code{mx.api::mx_room_topic}. Leave NULL in production.}
+\item{.info}{Testing seam for channel info. The \code{name},
+\code{topic}, and \code{state} functions replace \code{mx.api}'s
+room name, topic, and full state readers. Leave NULL in production.}
 
 \item{.members}{Testing seam: replacement for
 \code{mx.api::mx_room_members}. Leave NULL in production.}

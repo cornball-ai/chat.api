@@ -2208,6 +2208,52 @@ local({
 })
 
 # ---- State: pending ----
+local({
+    # A transcript consumer requires evidence for each page before filing it.
+    # An encrypted redaction has no ciphertext left. A reaction has no text.
+    # The creator is the room creation event's sender, including in room
+    # versions where its content has no creator property.
+    gone <- enc_ev("$gone")
+    gone$unsigned <- list(redacted_because = list(type = "m.room.redaction"))
+    make <- list(type = "m.room.create", state_key = "", sender = "@owner:ex",
+                 content = list(room_version = "12"), event_id = "$create")
+    react <- list(event_id = "$reaction", type = "m.reaction", room_id = "!a:ex")
+    chunk <- list(enc_ev("$reaction"), gone, hev("$second"), enc_ev("$first"), make)
+    f <- fake_crypto(decrypted = list(dec_rec("$first", room_id = "!a:ex"), react))
+    cl <- seam_client(mx = fake_mx(user_id = "@e2ee-recv:ex"), e2ee = TRUE,
+                      .crypto = f$ops, .history = function(...) list(chunk = chunk),
+                      .extract_media = function(...) list())
+    strict <- function() chat_history(cl, "!a:ex", require_complete = TRUE)
+    page <- strict()
+    expect_identical(page$complete, TRUE)
+    expect_identical(page$creator, "@owner:ex")
+    expect_identical(vapply(page$messages, function(m) m$id, ""), c("$first", "$second"))
+    chunk <- list(enc_ev("$unread"))
+    expect_error(strict(), "could not decrypt Matrix event")
+    chunk <- list(hev("$unknown", msgtype = "m.location"))
+    expect_error(strict(), "unreadable Matrix message")
+    chunk <- list(hev("$plain", body = NULL))
+    expect_error(strict(), "unreadable Matrix message")
+    chunk <- NULL
+    expect_error(strict(), "missing Matrix history page")
+    chunk <- list(hev("$visible"))
+    expect_null(strict()$creator)
+    expect_identical(names(chat_history(cl, "!a:ex")), c("messages", "cursor"))
+})
+
+local({
+    cl <- chat_loopback()
+    channel <- chat_channel_create(cl, "topic")
+    chat_send(cl, channel, "first")
+    chat_send(cl, channel, "second")
+    page <- chat_history(cl, channel, limit = 1L, require_complete = TRUE)
+    expect_true(page$complete)
+    expect_null(page$creator)
+    older <- chat_history(cl, channel, cursor = page$cursor, require_complete = TRUE)
+    expect_identical(older$creator, chat_whoami(cl)$id)
+    expect_null(chat_history(cl, "unknown", require_complete = TRUE)$creator)
+})
+
 if (requireNamespace("mx.client", quietly = TRUE))
 local({
     seen <- NULL

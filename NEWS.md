@@ -1,3 +1,12 @@
+# chat.api 0.2.0.4
+
+* Matrix and loopback history can report page completeness and identify
+  the creator on the page containing the room creation event. Callers
+  can use this to verify an entire conversation before filing it.
+* Matrix channel information can return the room type, join rule,
+  history visibility, membership and third-party invites from one
+  room state response.
+
 # chat.api 0.2.0.3
 
 * A Matrix client built without `e2ee` now says when an encrypted room's

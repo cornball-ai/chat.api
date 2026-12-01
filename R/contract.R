@@ -428,13 +428,15 @@ print.chat_invite <- function(x, ...) {
 #' Returns the channel's descriptive metadata: what it is called and what
 #' it is for.
 #'
-#' Membership is deliberately not here, and \code{\link{chat_members}} is
-#' a separate verb. The two look like one lookup and are not: a name and
-#' a topic are two short strings that change rarely, while a member list
-#' is unbounded and changes constantly. Bundling them makes every read of
-#' a topic pay for a member list, which on a busy room is the expensive
-#' part -- and a consumer caches the two on different schedules for
-#' exactly that reason.
+#' By default membership is fetched separately by \code{\link{chat_members}}.
+#' On Matrix, pass \code{audience = TRUE} to fetch one full room-state
+#' snapshot. The additional \code{audience} field holds \code{room_type}
+#' (an empty string for an ordinary room), \code{join_rule},
+#' \code{history_visibility}, \code{membership} (a character vector of
+#' membership states named by user ID), and \code{third_party_invites}
+#' (active state keys). Missing creation, membership, join-rule or history
+#' state, or a malformed response, raises an error. Other adapters may
+#' omit \code{audience}.
 #'
 #' A NULL field means the channel has no such thing: a Matrix room with
 #' no \code{m.room.name} really has no name. An adapter that cannot
@@ -959,6 +961,17 @@ chat_channels.default <- function(client, ...) {
 #' Note that pages run backwards while each page runs forwards: call it
 #' twice and the second page's messages all precede the first page's.
 #' A consumer assembling a full transcript prepends.
+#'
+#' @section Complete history pages:
+#' On Matrix and loopback, pass \code{require_complete = TRUE} to request
+#' evidence that the adapter could read the messages on a page. Matrix
+#' raises an error for an undecryptable event or unreadable message type.
+#' Redacted messages carry no visible text and are omitted. The returned
+#' page has \code{complete = TRUE} and a \code{creator} field naming the
+#' sender of the room creation event on that page, or NULL. Other adapters
+#' or older versions may omit these fields. A caller filing an entire
+#' conversation must check \code{isTRUE(page$complete)} on every page,
+#' follow the cursors to the end, and reach the room creation event.
 #'
 #' @section Overlap with chat_poll:
 #' The same message can arrive from both, and adapters must return the

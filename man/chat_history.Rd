@@ -52,6 +52,18 @@ twice and the second page's messages all precede the first page's.
 A consumer assembling a full transcript prepends.
 
 }
+\section{Complete history pages}{
+On Matrix and loopback, pass \code{require_complete = TRUE} to request
+evidence that the adapter could read the messages on a page. Matrix
+raises an error for an undecryptable event or unreadable message type.
+Redacted messages carry no visible text and are omitted. The returned
+page has \code{complete = TRUE} and a \code{creator} field naming the
+sender of the room creation event on that page, or NULL. Other adapters
+or older versions may omit these fields. A caller filing an entire
+conversation must check \code{isTRUE(page$complete)} on every page,
+follow the cursors to the end, and reach the room creation event.
+
+}
 \section{Overlap with chat_poll}{
 The same message can arrive from both, and adapters must return the
 same \code{id} for it either way. That id is the only thing a consumer
